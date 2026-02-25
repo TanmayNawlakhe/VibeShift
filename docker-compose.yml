@@ -1,0 +1,225 @@
+version: "3.9"
+
+networks:
+  vibeshift-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  kafka_data:
+
+
+services:
+  # ─── Kafka (KRaft mode — no ZooKeeper needed) ─────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:latest
+    container_name: vibeshift-kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092"
+    environment:
+      # ── KRaft ──────────────────────────────────────────────────────────────
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      CLUSTER_ID: "vibeshift-kafka-cluster-01"
+
+      # ── Listeners ──────────────────────────────────────────────────────────
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+
+      # ── Tuning ─────────────────────────────────────────────────────────────
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: [ "CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092" ]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 30s
+    networks:
+      - vibeshift-net
+
+  # ─── PostgreSQL ───────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15
+    container_name: vibeshift-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: vibeshift
+      POSTGRES_PASSWORD: vibeshift
+      POSTGRES_DB: vibeshift
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - vibeshift-net
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U vibeshift -d vibeshift" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Redis ────────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:alpine
+    container_name: vibeshift-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - vibeshift-net
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── user-context (FastAPI :8001) ────────────────────────────────────────────
+  user-context:
+    build: ./user-context
+    container_name: vibeshift-user-context
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: vibeshift
+      DB_USER: vibeshift
+      DB_PASS: vibeshift
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - vibeshift-net
+
+  # ─── recommendation-engine ───────────────────────────────────────────────────
+  recommendation-engine:
+    build: ./recommendation-engine
+    container_name: vibeshift-recommendation-engine
+    restart: unless-stopped
+    ports:
+      - "8002:8002"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      USER_CONTEXT_URL: http://user-context:8001
+      MAX_POOL_SIZE: 200
+      PORT: 8002
+    depends_on:
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      user-context:
+        condition: service_started
+    networks:
+      - vibeshift-net
+
+  # ─── entertainment-producer ───────────────────────────────────────────────────
+  entertainment-producer:
+    build: ./entertainment-producer
+    container_name: vibeshift-entertainment-producer
+    restart: unless-stopped
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      PRODUCE_INTERVAL_SECONDS: 5
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - vibeshift-net
+
+  # ─── outdoor-producer ────────────────────────────────────────────────────────
+  outdoor-producer:
+    build: ./outdoor-producer
+    container_name: vibeshift-outdoor-producer
+    restart: unless-stopped
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      OUTDOOR_PRODUCE_INTERVAL_SECONDS: 10
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - vibeshift-net
+
+  # ─── vibe-tracker ────────────────────────────────────────────────────────────
+  vibe-tracker:
+    build: ./vibe-tracker
+    container_name: vibeshift-vibe-tracker
+    restart: unless-stopped
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - vibeshift-net
+
+  # ─── user-backend (API Gateway FastAPI :8000) ─────────────────────────────
+  user-backend:
+    build: ./user-backend
+    container_name: vibeshift-user-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      USER_CONTEXT_URL: http://user-context:8001
+      RECO_ENGINE_URL: http://recommendation-engine:8002
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: vibeshift
+      DB_USER: vibeshift
+      DB_PASS: vibeshift
+      FRONTEND_ORIGIN: http://localhost:3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      user-context:
+        condition: service_started
+      recommendation-engine:
+        condition: service_started
+    networks:
+      - vibeshift-net
+
+  # ─── frontend (Next.js :3000) ─────────────────────────────────────────────
+  frontend:
+    build: ./frontend
+    container_name: vibeshift-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    depends_on:
+      - user-backend
+    networks:
+      - vibeshift-net
