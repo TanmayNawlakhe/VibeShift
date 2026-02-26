@@ -3,8 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import RecommendationCard from '@/components/RecommendationCard'
-import EventDetailModal from '@/components/EventDetailModal'
-import { Plus, RefreshCcw, Calendar, SlidersHorizontal, MapPin, User } from 'lucide-react'
+import { Plus, RefreshCcw, Calendar, SlidersHorizontal, MapPin, User, Map } from 'lucide-react'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
@@ -31,7 +30,6 @@ export default function DashboardPage() {
     const [refreshing, setRefreshing] = useState(false)
     const [localOnly, setLocalOnly] = useState(false)
     const [pinningId, setPinningId] = useState(null)
-    const [selectedEvent, setSelectedEvent] = useState(null)
     const [error, setError] = useState(null)
     const [lastUpdated, setLastUpdated] = useState(null)
 
@@ -136,6 +134,15 @@ export default function DashboardPage() {
         }
     }, [])
 
+    // Keep sessionStorage in sync for the event detail page
+    useEffect(() => {
+        try {
+            if (recommendations.length) sessionStorage.setItem('vs_recommendations', JSON.stringify(recommendations))
+            if (userState)            sessionStorage.setItem('vs_user_state', JSON.stringify(userState))
+            if (pinned.length)        sessionStorage.setItem('vs_pinned', JSON.stringify(pinned))
+        } catch(_) {}
+    }, [recommendations, userState, pinned])
+
     useEffect(() => {
         fetchData()
         const interval = setInterval(() => fetchData(), 15 * 60 * 1000) // Auto-refresh every 15 min
@@ -218,6 +225,14 @@ export default function DashboardPage() {
                     >
                         <span>Exit</span>
                         <span className="opacity-40">/</span>
+                    </button>
+                    <button
+                        onClick={() => router.push('/trips')}
+                        className="h-10 px-3 rounded-xl bg-white/5 flex items-center gap-2 border border-white/10 hover:border-purple-500/30 hover:bg-white/10 transition-all group"
+                        title="My Trip Plans"
+                    >
+                        <Map className="w-4 h-4 text-slate-400 group-hover:text-purple-400 transition-colors" />
+                        <span className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-500 group-hover:text-purple-400 transition-colors">My Trips</span>
                     </button>
                     <button
                         onClick={() => router.push('/profile')}
@@ -342,11 +357,22 @@ export default function DashboardPage() {
                     <p className="text-slate-500 animate-pulse font-medium">Brewing your custom escapes...</p>
                 </div>
             ) : error && recommendations.length === 0 ? (
-                <div className="py-20 text-center space-y-4 glass rounded-3xl p-12 border-red-500/20">
-                    <div className="text-4xl">📡</div>
-                    <h3 className="text-xl font-bold text-white">No signals found yet</h3>
-                    <p className="text-slate-400 max-w-sm mx-auto">{error}</p>
-                    <button onClick={fetchData} className="btn-primary mt-4">Try Again</button>
+                <div className="py-20 text-center space-y-6 glass rounded-3xl p-12 border border-red-500/10">
+                    <div className="text-5xl">📡</div>
+                    <div className="space-y-2">
+                        <h3 className="text-xl font-bold text-white tracking-tight">No signals found yet</h3>
+                        <p className="text-slate-400 max-w-sm mx-auto text-sm leading-relaxed">{error}</p>
+                    </div>
+                    <button
+                        onClick={() => fetchData(true)}
+                        disabled={refreshing}
+                        className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-500/15 border border-indigo-500/30
+                                   text-indigo-300 text-sm font-bold tracking-wider uppercase hover:bg-indigo-500/25 hover:text-white
+                                   transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none"
+                    >
+                        <RefreshCcw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                        {refreshing ? 'Retrying…' : 'Try Again'}
+                    </button>
                 </div>
             ) : activeTab === 'recommendations' ? (
                 <div className="space-y-8">
@@ -366,7 +392,7 @@ export default function DashboardPage() {
                                         isPinned={isPinned}
                                         pinning={pinningId === rec.id}
                                         onPin={() => isPinned ? handleUnpin(rec.id) : handlePin(rec)}
-                                        onDetails={() => setSelectedEvent(rec)}
+                                        onDetails={() => router.push(`/event/${rec.id}`)}
                                     />
                                 )
                             })}
@@ -383,35 +409,29 @@ export default function DashboardPage() {
                     ) : (
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                             {pinned.map((item) => (
-                                <RecommendationCard
-                                    key={item.event_id}
-                                    rec={item.payload}
-                                    isPinned={true}
-                                    pinning={pinningId === item.event_id}
-                                    onPin={() => handleUnpin(item.event_id)}
-                                    onDetails={() => setSelectedEvent(item.payload)}
-                                    showPinBadge={false}
-                                />
+                                <div key={item.event_id}>
+                                    <RecommendationCard
+                                        rec={item.payload}
+                                        isPinned={true}
+                                        pinning={pinningId === item.event_id}
+                                        onPin={() => handleUnpin(item.event_id)}
+                                        onDetails={() => router.push(`/event/${item.event_id}`)}
+                                        showPinBadge={false}
+                                    />
+                                    <button
+                                        onClick={(e) => { e.stopPropagation(); router.push(`/trips/new?event_id=${item.event_id}&event_name=${encodeURIComponent(item.name || item.payload?.name || '')}`) }}
+                                        className="mt-2 w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-300 text-[10px] font-black uppercase tracking-widest hover:bg-purple-500/20 hover:text-white transition-all"
+                                    >
+                                        <Map className="w-3 h-3" /> Plan This Trip
+                                    </button>
+                                </div>
                             ))}
                         </div>
                     )}
                 </div>
             )}
 
-            {/* Event Detail Modal */}
-            {selectedEvent && (
-                <EventDetailModal
-                    event={selectedEvent}
-                    isPinned={pinned.some(p => p.event_id === selectedEvent.id)}
-                    pinning={pinningId === selectedEvent.id}
-                    onPin={() => {
-                        const alreadyPinned = pinned.some(p => p.event_id === selectedEvent.id)
-                        if (alreadyPinned) handleUnpin(selectedEvent.id)
-                        else handlePin(selectedEvent)
-                    }}
-                    onClose={() => setSelectedEvent(null)}
-                />
-            )}
+
         </div>
     )
 }

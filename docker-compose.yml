@@ -211,15 +211,15 @@ services:
       - vibeshift-net
 
   # ─── frontend (Next.js :3000) ─────────────────────────────────────────────
-  frontend:
-    build: ./frontend
-    container_name: vibeshift-frontend
-    restart: unless-stopped
-    ports:
-      - "3000:3000"
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000
-    depends_on:
-      - user-backend
-    networks:
-      - vibeshift-net
+  # frontend:
+  #   build: ./frontend
+  #   container_name: vibeshift-frontend
+  #   restart: unless-stopped
+  #   ports:
+  #     - "3000:3000"
+  #   environment:
+  #     NEXT_PUBLIC_API_URL: http://localhost:8000
+  #   depends_on:
+  #     - user-backend
+  #   networks:
+  #     - vibeshift-net

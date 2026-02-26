@@ -74,23 +74,18 @@ export default function RecommendationCard({ rec, rank, isPinned, pinning, onPin
                     <button
                         onClick={(e) => { e.stopPropagation(); onPin?.() }}
                         disabled={pinning}
-                        title={isPinned ? 'Unpin event' : 'Save to Board'}
-                        className={`flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center
-                        transition-all duration-300 text-sm border group/pin
+                        title={isPinned ? 'Unpin event' : 'Save to dashboard'}
+                        className={`flex-shrink-0 w-9 h-9 rounded-xl border flex items-center justify-center
+                        transition-all duration-300 group/pin
                         ${isPinned
-                                ? 'bg-indigo-600/10 border-indigo-500/30 text-indigo-400 hover:bg-rose-500/10 hover:border-rose-500/30 hover:text-rose-400'
-                                : 'bg-white/5 border-white/10 hover:border-indigo-500/40 hover:bg-white/10 text-slate-500 hover:text-white shadow-sm'
+                                ? 'bg-amber-500/15 border-amber-500/30 text-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.15)] hover:bg-rose-500/10 hover:border-rose-500/25 hover:text-rose-400'
+                                : 'bg-white/[0.03] border-white/[0.08] text-slate-600 hover:border-amber-500/30 hover:bg-amber-500/10 hover:text-amber-400'
                             }`}
                     >
                         {pinning ? (
-                            <span className="text-xs animate-pulse">…</span>
-                        ) : isPinned ? (
-                            <>
-                                <span className="group-hover/pin:hidden">✨</span>
-                                <span className="hidden group-hover/pin:block text-base leading-none">×</span>
-                            </>
+                            <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin inline-block" />
                         ) : (
-                            <Star className="w-4 h-4" />
+                            <Star className={`w-3.5 h-3.5 transition-all duration-200 ${isPinned ? 'fill-amber-400 scale-110' : ''}`} />
                         )}
                     </button>
                 )}
